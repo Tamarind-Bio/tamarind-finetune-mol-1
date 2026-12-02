@@ -99,13 +99,16 @@ _ALLOWED_TEXT = {
 
 
 def _check_letters(seq: str, kind: str, label: str) -> None:
-    """Refuse a character the featurizer has no entry for. Case is not judged here: it reads `seq.upper()`, as the guards did."""
-    stray = sorted(set(seq.upper()) - _RESIDUE_LETTERS[kind])
+    """Refuse a character the featurizer has no entry for. Case counts. The sequence is forwarded as written and the featurizer indexes its
+    uppercase-only maps with each character (json_parser.py:364,379), so `acgt` is a bare KeyError there. The built-in tool forwarded
+    lowercase letters too: it upper-cased only for its own BJOUZ and U/T checks (get_inputs.py:3956-3957, 3968, 4030-4042)."""
+    stray = sorted(set(seq) - _RESIDUE_LETTERS[kind])
     if stray:
         name, allowed = _ALLOWED_TEXT[kind]
+        hint = " Write residue letters in uppercase." if any(c.upper() in _RESIDUE_LETTERS[kind] for c in stray) else ""
         raise TamarindInputError(
             f"{label} {name} sequence contains {', '.join(repr(c) for c in stray)}, which {label} cannot read as a residue. "
-            f"Use {allowed}.")
+            f"Use {allowed}.{hint}")
 
 
 def _check_protein(seq: str, label: str) -> str:
@@ -168,10 +171,22 @@ def parse_modifications(text: Any) -> list[dict[str, Any]]:
         if not item:
             continue
         parts = [p.strip() for p in item.split(":")]
-        if len(parts) != 3 or not parts[1].isdigit() or not parts[2]:
+        if len(parts) != 3 or not re.fullmatch(r"[0-9]+", parts[1]) or not parts[2]:
             raise TamarindInputError(f"A modification is written CHAIN:POSITION:CCD (for example A:12:SEP), got {item!r}.")
         out.append({"chain": parts[0], "position": int(parts[1]), "ccd": parts[2].upper()})
     return out
+
+
+def _check_position(position: int, comp: dict[str, Any], letter: str, what: str) -> None:
+    """A 1-based residue position must name a residue of the chain it refers to: 1..len(sequence) for a polymer, 1 for a ligand (one CCD code
+    or one SMILES; docs/infer_json_format.md:231-234). Upstream subtracts one from a modification position to index the sequence
+    (json_parser.py:367,382), so 0 silently modified the LAST residue and a position past the end was a bare IndexError. It matches a bond
+    position against each residue's number (json_to_feature.py:202), so 0 or one past the end stops with an assertion (:270-271) after the
+    model has loaded. The built-in tool forwarded both unchecked (get_inputs.py:3979, 4047, 4083)."""
+    length = 1 if comp["type"] == "ligand" else len(comp["sequence"])
+    if not 1 <= position <= length:
+        have = "has one position, 1" if comp["type"] == "ligand" else f"has {length} residue{'s' if length != 1 else ''}, numbered from 1"
+        raise TamarindInputError(f"{what} has position {position}, but chain {letter} {have}.")
 
 
 def parse_bonds(text: Any) -> list[dict[str, Any]]:
@@ -250,6 +265,7 @@ def build_job(
             continue
         if comp["type"] == "ligand":
             raise TamarindInputError(f"Chain {mod['chain']} is a ligand; a residue modification needs a polymer chain.")
+        _check_position(mod["position"], comp, mod["chain"], f"The modification {mod['chain']}:{mod['position']}:{mod['ccd']}")
         comp.setdefault("modifications", []).append({"position": mod["position"], "ccd": mod["ccd"]})
 
     if cyclic_peptide:
@@ -317,6 +333,8 @@ def build_job(
             r1, r2 = int(a1[1]), int(a2[1])
         except ValueError:
             raise TamarindInputError(f"Covalent bond residue index must be an integer, got {a1[1]!r} / {a2[1]!r}.") from None
+        for end, residue in ((a1, r1), (a2, r2)):
+            _check_position(residue, by_letter[end[0]], end[0], f"The covalent bond end {':'.join(end)}")
         covalent_bonds.append({
             "entity1": str(e1[0]), "copy1": e1[1], "position1": str(r1), "atom1": a1[2],
             "entity2": str(e2[0]), "copy2": e2[1], "position2": str(r2), "atom2": a2[2],

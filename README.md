@@ -56,11 +56,14 @@ Inputs: `sequence` (protein chains separated by `:`), `dna`, `rna`, `ligands`, `
 
 * `sequence`, `dna`, `rna`: every letter must be one Mol-1's featurizer maps, otherwise the run is refused at the start naming the
   letter (upstream stops on it with a bare `KeyError`): protein, the 20 amino acids and `X`; DNA, `A C G T` plus `N` or `X` (unknown base)
-  and `I` (inosine); RNA, `A C G U` plus `N`, `X`, `I`. As in the built-in tool, `U` in DNA and `T` in RNA are refused with their own message.
+  and `I` (inosine); RNA, `A C G U` plus `N`, `X`, `I`. Letters must be uppercase: the featurizer's tables have no lowercase entries, so `acgt`
+  is refused rather than forwarded to fail inside `mol pred`. As in the built-in tool, `U` in DNA and `T` in RNA are refused with their own message.
 * `ligands`: CCD codes (up to 3 characters) or SMILES, one per line or separated by `:`; write a 4 or 5 character CCD code
   as `CCD:XXXXX`. As in the built-in tool, a token of up to 3 characters that looks like a CCD code is read as one.
 * `modifications`: one `CHAIN:POSITION:CCD` per line, for example `A:12:SEP`. `bonds`: one
-  `CHAIN:INDEX:ATOM CHAIN:INDEX:ATOM` per line, for example `A:12:SG B:1:C1` (not to a SMILES ligand).
+  `CHAIN:INDEX:ATOM CHAIN:INDEX:ATOM` per line, for example `A:12:SG B:1:C1` (not to a SMILES ligand). Positions count from 1 and must
+  name a residue of that chain (a ligand has one position, 1): `A:0:SEP` or a position past the end is refused at the start. The built-in tool
+  passed them on, and upstream then applied position 0 to the last residue (modifications) or stopped after loading the model (bonds).
 * `useMSA` (default on): the platform aligns each protein chain before the run (the `sequence` input is flagged
   `usesMsa`) and delivers `msas/<n>.a3m`; each protein chain must have one, as in the built-in tool. Off: single-sequence.
 

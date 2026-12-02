@@ -249,6 +249,24 @@ def test_modification_bond_and_cyclic_peptide_become_json():
     ({"sequence": "AAAA", "bonds": "garbage"}, "CHAIN:INDEX:ATOM"),
     ({"sequence": "AA", "cyclic_peptide": True}, "at least 3 residues"),
     ({}, "at least one molecule"),
+    # the featurizer's residue maps are uppercase-only and the sequence is forwarded as written: a lowercase letter is a KeyError in `mol pred`
+    ({"dna": "acgt"}, r"DNA sequence contains 'a', 'c', 'g', 't'.*Write residue letters in uppercase"),
+    ({"rna": "acgu"}, r"RNA sequence contains 'a', 'c', 'g', 'u'.*Write residue letters in uppercase"),
+    ({"sequence": "AAAa"}, r"protein sequence contains 'a'.*Write residue letters in uppercase"),
+    ({"sequence": "AAAA:CCcC"}, r"protein sequence contains 'c'"),
+    ({"dna": "ACgT"}, r"DNA sequence contains 'g'"),
+    # a position is 1-based: 0 would index the LAST residue upstream (a silent wrong result), one past the end is an IndexError
+    ({"sequence": "AAAA", "modifications": "A:0:SEP"}, "modification A:0:SEP has position 0, but chain A has 4 residues"),
+    ({"sequence": "AAAA", "modifications": "A:5:SEP"}, "modification A:5:SEP has position 5, but chain A has 4 residues"),
+    ({"dna": "ACGT", "modifications": "A:0:5CM"}, "modification A:0:5CM has position 0, but chain A has 4 residues"),
+    ({"rna": "ACGU", "modifications": "A:5:PSU"}, "modification A:5:PSU has position 5, but chain A has 4 residues"),
+    ({"sequence": "AAAA", "modifications": "A:\u00b2:SEP"}, "CHAIN:POSITION:CCD"),
+    ({"sequence": "A", "modifications": "A:2:SEP"}, "has position 2, but chain A has 1 residue, numbered"),
+    # a bond end names a residue the same way: upstream finds no atom there and stops with an assertion after the model has loaded
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:0:N B:1:C1"}, "bond end A:0:N has position 0, but chain A has 4 residues"),
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:5:N B:1:C1"}, "bond end A:5:N has position 5, but chain A has 4 residues"),
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:1:N B:2:C1"}, "bond end B:2:C1 has position 2, but chain B has one position, 1"),
+    ({"sequence": "AAAA", "dna": "ACG", "bonds": "A:1:N B:4:P"}, "bond end B:4:P has position 4, but chain B has 3 residues"),
 ])
 def test_bad_inputs_are_refused_with_a_message(kwargs, message):
     if message is None:  # a modification on a chain that does not exist is skipped with a warning, as built in
@@ -263,11 +281,19 @@ def test_bad_inputs_are_refused_with_a_message(kwargs, message):
     ({"rna": "ACGUNXI"}, "rnaSequence", "ACGUNXI"),
     ({"dna": "ACGX"}, "dnaSequence", "ACGX"),
     ({"rna": "ACGN"}, "rnaSequence", "ACGN"),
-    ({"dna": "acgt"}, "dnaSequence", "acgt"),          # case is the featurizer's to judge, as before: the guard does not reject it
     ({"sequence": "ACDEFGHIKLMNPQRSTVWYX"}, "proteinChain", "ACDEFGHIKLMNPQRSTVWYX"),
 ])
 def test_every_letter_the_featurizer_maps_is_still_accepted(kwargs, entity, sequence):
     assert job(**kwargs)["sequences"][0][entity]["sequence"] == sequence
+
+
+def test_positions_at_both_ends_of_a_chain_are_accepted():
+    j = job(sequence="AAAA", dna="ACG", rna="ACGU", ligands="NAG", modifications="A:1:SEP;A:4:TPO;B:1:5CM;B:3:6OG;C:4:PSU",
+            bonds="A:4:OG D:1:C1;B:3:P D:1:O1")
+    protein, dna, rna = (j["sequences"][i][k] for i, k in enumerate(("proteinChain", "dnaSequence", "rnaSequence")))
+    assert [m["ptmPosition"] for m in protein["modifications"]] == [1, 4]
+    assert [m["basePosition"] for m in dna["modifications"]] == [1, 3] and rna["modifications"][0]["basePosition"] == 4
+    assert [(b["position1"], b["position2"]) for b in j["covalent_bonds"]] == [("4", "1"), ("3", "1")]
 
 
 def test_ccd_prefix_reads_a_long_code_and_seeds_are_bounded():
