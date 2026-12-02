@@ -23,6 +23,15 @@ from typing import Any
 _CHAIN_ID_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits
 CCD_CODE_RE = re.compile(r"^[A-Z0-9]{1,5}$")
 _UNMAPPED_AA = set("BJOUZ")  # no entry in Protenix's PROTEIN_1to3 (get_inputs._OPENDDE_UNMAPPED_AA)
+# The letters Mol-1's featurizer maps (molence/Mol-1 e6e64866ee, mol/data/inference/json_parser.py:40-82, PROTEIN_1to3 / DNA_1to3 /
+# RNA_1to3): any other character is a bare KeyError in build_polymer, deep inside `mol pred`. N and X are the documented unknown
+# nucleotide (docs/infer_json_format.md:114,142) and X the unknown residue, so they stay valid; I is inosine. Upstream's DNA map also
+# holds U, but the built-in refuses U in DNA (and T in RNA) with its own message, kept in _check_nucleic.
+_RESIDUE_LETTERS = {
+    "protein": set("ACDEFGHIKLMNPQRSTVWYX"),
+    "dna": set("ACGTNXI"),
+    "rna": set("ACGUNXI"),
+}
 MAX_SEED = 2**32 - 1  # Mol-1 seeds numpy, which only accepts 0..2**32-1
 
 
@@ -82,6 +91,23 @@ def split_list(text: Any, separator: str = ":") -> list[str]:
     return [t.strip() for t in items if t.strip()]
 
 
+_ALLOWED_TEXT = {
+    "protein": ("protein", "the 20 standard amino acids, or X for an unknown residue"),
+    "dna": ("DNA", "A, C, G and T, with N or X for an unknown base and I for inosine"),
+    "rna": ("RNA", "A, C, G and U, with N or X for an unknown base and I for inosine"),
+}
+
+
+def _check_letters(seq: str, kind: str, label: str) -> None:
+    """Refuse a character the featurizer has no entry for. Case is not judged here: it reads `seq.upper()`, as the guards did."""
+    stray = sorted(set(seq.upper()) - _RESIDUE_LETTERS[kind])
+    if stray:
+        name, allowed = _ALLOWED_TEXT[kind]
+        raise TamarindInputError(
+            f"{label} {name} sequence contains {', '.join(repr(c) for c in stray)}, which {label} cannot read as a residue. "
+            f"Use {allowed}.")
+
+
 def _check_protein(seq: str, label: str) -> str:
     seq = seq.strip().strip(":")
     bad = sorted(set(seq.upper()) & _UNMAPPED_AA)
@@ -90,6 +116,7 @@ def _check_protein(seq: str, label: str) -> str:
             f"{label} does not support the amino-acid code(s): {', '.join(bad)}. 'Z' (Glx) and 'B' (Asx) are ambiguous, "
             "replace with a specific residue (E/Q for Z, D/N for B); 'U'/'O' are selenocysteine/pyrrolysine and 'J' is "
             "Leu/Ile. Use the 20 standard amino acids (or 'X' for a genuinely unknown residue) and resubmit.")
+    _check_letters(seq, "protein", label)
     return seq
 
 
@@ -103,6 +130,7 @@ def _check_nucleic(seq: str, kind: str, label: str) -> str:
         raise TamarindInputError(
             f"{label} {kind.upper()} sequence contains {cross}, which is not a {kind.upper()} base "
             f"({kind.upper()} uses {'/'.join(sorted('ACGU' if kind == 'rna' else 'ACGT'))}). {hint}")
+    _check_letters(seq, kind, label)
     return seq
 
 

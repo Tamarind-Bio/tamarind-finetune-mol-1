@@ -54,6 +54,9 @@ Inputs: `sequence` (protein chains separated by `:`), `dna`, `rna`, `ligands`, `
 `useMSA`, `numSamples` (5), `numSeeds` (1), `seed`, `numRecycles` (10), `diffusionSteps` (200), `outputType` (`pdb` or
 `mmcif`). Chains are lettered A, B, C ... in the order protein chains, DNA, RNA, ligands.
 
+* `sequence`, `dna`, `rna`: every letter must be one Mol-1's featurizer maps, otherwise the run is refused at the start naming the
+  letter (upstream stops on it with a bare `KeyError`): protein, the 20 amino acids and `X`; DNA, `A C G T` plus `N` or `X` (unknown base)
+  and `I` (inosine); RNA, `A C G U` plus `N`, `X`, `I`. As in the built-in tool, `U` in DNA and `T` in RNA are refused with their own message.
 * `ligands`: CCD codes (up to 3 characters) or SMILES, one per line or separated by `:`; write a 4 or 5 character CCD code
   as `CCD:XXXXX`. As in the built-in tool, a token of up to 3 characters that looks like a CCD code is read as one.
 * `modifications`: one `CHAIN:POSITION:CCD` per line, for example `A:12:SEP`. `bonds`: one

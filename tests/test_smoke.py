@@ -233,6 +233,14 @@ def test_modification_bond_and_cyclic_peptide_become_json():
     ({"sequence": "ACDZ"}, "amino-acid code"),
     ({"dna": "ACGU"}, "contains U"),
     ({"rna": "ACGT"}, "contains T"),
+    ({"dna": "ACG1T"}, r"DNA sequence contains '1'"),
+    ({"dna": "ACGRT"}, r"DNA sequence contains 'R'"),
+    ({"dna": "AC GT"}, r"DNA sequence contains ' '"),
+    ({"rna": "ACG-U"}, r"RNA sequence contains '-'"),
+    ({"rna": "ACGYU"}, r"RNA sequence contains 'Y'"),
+    ({"dna": "ACGT*"}, r"DNA sequence contains '\*'"),
+    ({"sequence": "AAAA:CC*C"}, r"protein sequence contains '\*'"),
+    ({"sequence": "AAAA1"}, r"protein sequence contains '1'"),
     ({"sequence": "AAAA", "ligands": "not a smiles ((("}, "not parseable by RDKit"),
     ({"sequence": "AAAA", "ligands": "NAG12"}, "CCD:NAG12"),
     ({"sequence": "AAAA", "modifications": "Z:3:SEP"}, None),
@@ -248,6 +256,18 @@ def test_bad_inputs_are_refused_with_a_message(kwargs, message):
         return
     with pytest.raises(mi.TamarindInputError, match=message):
         job(**kwargs)
+
+
+@pytest.mark.parametrize(("kwargs", "entity", "sequence"), [
+    ({"dna": "ACGTNXI"}, "dnaSequence", "ACGTNXI"),   # N / X: the documented unknown nucleotide; I: inosine
+    ({"rna": "ACGUNXI"}, "rnaSequence", "ACGUNXI"),
+    ({"dna": "ACGX"}, "dnaSequence", "ACGX"),
+    ({"rna": "ACGN"}, "rnaSequence", "ACGN"),
+    ({"dna": "acgt"}, "dnaSequence", "acgt"),          # case is the featurizer's to judge, as before: the guard does not reject it
+    ({"sequence": "ACDEFGHIKLMNPQRSTVWYX"}, "proteinChain", "ACDEFGHIKLMNPQRSTVWYX"),
+])
+def test_every_letter_the_featurizer_maps_is_still_accepted(kwargs, entity, sequence):
+    assert job(**kwargs)["sequences"][0][entity]["sequence"] == sequence
 
 
 def test_ccd_prefix_reads_a_long_code_and_seeds_are_bounded():
