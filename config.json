@@ -1,0 +1,269 @@
+{
+  "displayName": "Mol-1 Finetuning",
+  "description": "Finetune Mol-1, an all-atom biomolecular co-folding model, on your own mmCIF structures, and predict complexes (structures plus confidence scores) with the finetuned weights.",
+  "gpuType": "L40S",
+  "memory": "48Gi",
+  "cpu": 4,
+  "homeDiskGi": 50,
+  "inputs": [
+    {
+      "name": "trainingDataFile",
+      "displayName": "Training structures (zip)",
+      "type": "file",
+      "extension": [
+        "zip"
+      ],
+      "required": true,
+      "descr": "Zip of mmCIF structure files (.cif or .cif.gz), for example from the PDB or your own experiments. Protein, DNA, RNA and ligand chains are used. By default Mol-1's training filters apply: assembly 1, waters and clashing chains removed, large assemblies cut to the chains around one interface. Every file needs a unique _entry.id."
+    },
+    {
+      "name": "msaFile",
+      "displayName": "MSAs (optional, zip of .a3m)",
+      "type": "file",
+      "extension": [
+        "zip"
+      ],
+      "descr": "Optional zip of .a3m alignments, one per protein sequence. The first record of each file must be a protein sequence from your structures. A sequence without an alignment trains with its own sequence only; Mol-1 was trained with MSAs, so training mostly without them can weaken how the finetuned model uses MSAs at prediction time."
+    }
+  ],
+  "finetune": {
+    "entrypoint": "train.py:main",
+    "timeoutHours": 24,
+    "hyperparameters": {
+      "maxSteps": {
+        "type": "int",
+        "default": 200,
+        "min": 1,
+        "max": 2000,
+        "displayName": "Training Steps",
+        "description": "Optimizer steps, up to 2,000. Mol-1's full recipe runs 100,000; a few hundred steps adapts the model to a small set of structures. Only the final weights are saved, and a run is stopped at 24 hours."
+      },
+      "learningRate": {
+        "type": "float",
+        "default": 0.001,
+        "min": 1e-06,
+        "max": 0.01,
+        "displayName": "Learning Rate",
+        "description": "Peak learning rate after warm-up (Mol-1's recipe uses 0.001)."
+      },
+      "warmupSteps": {
+        "type": "int",
+        "default": 20,
+        "min": 0,
+        "max": 2000,
+        "displayName": "Warm-up Steps",
+        "description": "Steps over which the learning rate rises to its peak. Lowered to the number of training steps when larger."
+      },
+      "cropSize": {
+        "type": "int",
+        "default": 384,
+        "min": 64,
+        "max": 512,
+        "displayName": "Crop Size (tokens)",
+        "description": "Tokens per training sample (Mol-1's recipe uses 384). Larger crops see more of each structure and need more GPU memory."
+      },
+      "diffusionSamples": {
+        "type": "int",
+        "default": 16,
+        "min": 1,
+        "max": 32,
+        "displayName": "Diffusion Samples",
+        "description": "Diffusion samples per structure per step (Mol-1's recipe uses 48; capped at 32 here). Lower values use less GPU memory."
+      },
+      "keepAsGiven": {
+        "type": "boolean",
+        "default": false,
+        "displayName": "Keep structures as given",
+        "description": "Turn on for predicted or designed structures: skips the expansion to assembly 1 and the PDB training filters, and only removes water, hydrogens and element X."
+      }
+    },
+    "objective": {
+      "metric": "train/loss.avg",
+      "mode": "min"
+    },
+    "artifact": "model",
+    "plots": [
+      {
+        "type": "curve",
+        "metric": "train/loss.avg"
+      },
+      {
+        "type": "curve",
+        "metric": "train/lr"
+      },
+      {
+        "type": "distribution",
+        "metric": "train/loss.avg"
+      },
+      {
+        "type": "scatter",
+        "metric": "train/loss.avg",
+        "x": "learningRate"
+      }
+    ],
+    "predictor": {
+      "class": "predictor.py:Mol1Predictor",
+      "gpuType": "L40S",
+      "memory": "24Gi",
+      "inputs": [
+        {
+          "name": "sequence",
+          "type": "sequence",
+          "usesMsa": true,
+          "displayName": "Protein chains",
+          "descr": "Protein sequences, several chains separated by ':'. Chains are lettered A, B, C ... in the order protein chains, DNA, RNA, ligands. The platform computes an alignment per chain when 'Use MSA' is on."
+        },
+        {
+          "name": "dna",
+          "type": "text",
+          "displayName": "DNA chains",
+          "descr": "DNA sequences (A, C, G, T), several chains separated by ':'."
+        },
+        {
+          "name": "rna",
+          "type": "text",
+          "displayName": "RNA chains",
+          "descr": "RNA sequences (A, C, G, U), several chains separated by ':'."
+        },
+        {
+          "name": "ligands",
+          "type": "text",
+          "displayName": "Ligands",
+          "descr": "CCD codes (up to 3 characters, e.g. ATP) or SMILES, one per line or separated by ':'. Write a 4 or 5 character CCD code as CCD:XXXXX."
+        },
+        {
+          "name": "modifications",
+          "type": "text",
+          "displayName": "Residue modifications",
+          "descr": "One per line, CHAIN:POSITION:CCD, for example A:12:SEP (chain letters as above, position 1-based)."
+        },
+        {
+          "name": "bonds",
+          "type": "text",
+          "displayName": "Covalent bonds",
+          "descr": "One per line, CHAIN:INDEX:ATOM CHAIN:INDEX:ATOM, for example A:12:SG B:1:C1. Not to a SMILES ligand."
+        },
+        {
+          "name": "cyclicPeptide",
+          "type": "boolean",
+          "default": false,
+          "displayName": "Cyclic peptide",
+          "descr": "Make the shortest protein chain a head-to-tail cyclic peptide."
+        },
+        {
+          "name": "useMSA",
+          "type": "boolean",
+          "default": true,
+          "displayName": "Use MSA",
+          "descr": "Align each protein chain (the platform does it before the run). Off: single-sequence prediction."
+        },
+        {
+          "name": "numSamples",
+          "type": "number",
+          "default": 5,
+          "lowerBound": 1,
+          "upperBound": 100,
+          "displayName": "Samples per seed",
+          "descr": "Diffusion samples per seed."
+        },
+        {
+          "name": "numSeeds",
+          "type": "number",
+          "default": 1,
+          "lowerBound": 1,
+          "upperBound": 100,
+          "displayName": "Number of seeds",
+          "descr": "Seeds run in one process; total structures = seeds x samples."
+        },
+        {
+          "name": "seed",
+          "type": "number",
+          "displayName": "Seed",
+          "descr": "Base random seed; blank for a random one."
+        },
+        {
+          "name": "numRecycles",
+          "type": "number",
+          "default": 10,
+          "lowerBound": 1,
+          "upperBound": 50,
+          "displayName": "Recycles",
+          "descr": "Pairformer recycles."
+        },
+        {
+          "name": "diffusionSteps",
+          "type": "number",
+          "default": 200,
+          "lowerBound": 1,
+          "upperBound": 400,
+          "displayName": "Diffusion steps",
+          "descr": "Diffusion steps per sample."
+        },
+        {
+          "name": "outputType",
+          "type": "dropdown",
+          "options": [
+            "pdb",
+            "mmcif"
+          ],
+          "default": "pdb",
+          "displayName": "Structure format",
+          "descr": "File format of the predicted structures."
+        }
+      ],
+      "producedOutputs": [
+        {
+          "type": "csv",
+          "name": "predictions",
+          "path": "predictions.csv",
+          "primary": true,
+          "columns": [
+            {
+              "name": "model",
+              "type": "number"
+            },
+            {
+              "name": "ptm",
+              "type": "number"
+            },
+            {
+              "name": "iptm",
+              "type": "number"
+            },
+            {
+              "name": "plddt",
+              "type": "number"
+            },
+            {
+              "name": "gpde",
+              "type": "number"
+            },
+            {
+              "name": "has_clash",
+              "type": "number"
+            },
+            {
+              "name": "ranking_score",
+              "type": "number"
+            },
+            {
+              "name": "filename",
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "type": "pdb",
+          "name": "structures",
+          "required": false
+        },
+        {
+          "type": "json",
+          "name": "confidence",
+          "path": "result_*_summary_confidence.json",
+          "required": false
+        }
+      ]
+    }
+  }
+}
