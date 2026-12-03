@@ -267,6 +267,17 @@ def test_modification_bond_and_cyclic_peptide_become_json():
     ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:5:N B:1:C1"}, "bond end A:5:N has position 5, but chain A has 4 residues"),
     ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:1:N B:2:C1"}, "bond end B:2:C1 has position 2, but chain B has one position, 1"),
     ({"sequence": "AAAA", "dna": "ACG", "bonds": "A:1:N B:4:P"}, "bond end B:4:P has position 4, but chain B has 3 residues"),
+    # a modification's code is a CCD id like a ligand's: upstream looks it up by exact id and stops on an unknown one after the model has loaded
+    ({"sequence": "AAAA", "modifications": "A:1:!!!"}, "CCD code '!!!' in the modification 'A:1:!!!' is not a valid Chemical Component Dictionary"),
+    ({"sequence": "AAAA", "modifications": "A:1:TOOLONG"}, "CCD code 'TOOLONG' in the modification"),
+    ({"dna": "ACGT", "modifications": "A:1:5 CM"}, "CCD code '5 CM' in the modification"),
+    ({"rna": "ACGU", "modifications": "A:2:PS-U"}, "CCD code 'PS-U' in the modification"),
+    ({"sequence": "AAAA", "modifications": "Z:3:TOOLONG"}, "CCD code 'TOOLONG' in the modification"),  # checked before a missing chain is skipped
+    # every field of a bond end is needed: an empty atom name still has three colon-separated fields
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:1: B:1:C1"}, "CHAIN:INDEX:ATOM"),
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A:1:N B:1:"}, "CHAIN:INDEX:ATOM"),
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": ":1:N B:1:C1"}, "CHAIN:INDEX:ATOM"),
+    ({"sequence": "AAAA", "ligands": "NAG", "bonds": "A::N B:1:C1"}, "CHAIN:INDEX:ATOM"),
 ])
 def test_bad_inputs_are_refused_with_a_message(kwargs, message):
     if message is None:  # a modification on a chain that does not exist is skipped with a warning, as built in
@@ -298,6 +309,9 @@ def test_positions_at_both_ends_of_a_chain_are_accepted():
 
 def test_ccd_prefix_reads_a_long_code_and_seeds_are_bounded():
     assert job(sequence="AAAA", ligands="CCD:abc12")["sequences"][1]["ligand"]["ligand"] == "CCD_ABC12"
+    # a modification's code is read the same way: 1 to 5 letters or digits, any case
+    mods = job(sequence="AAAAA", modifications="A:2:sep;A:3:5cm;A:4:abc12;A:5:X")["sequences"][0]["proteinChain"]["modifications"]
+    assert [m["ptmType"] for m in mods] == ["CCD_SEP", "CCD_5CM", "CCD_ABC12", "CCD_X"]
     assert mi.resolve_seeds(5, 3) == [5, 6, 7]
     with pytest.raises(mi.TamarindInputError, match="largest usable seed"):
         mi.resolve_seeds(2**32 - 1, 2)

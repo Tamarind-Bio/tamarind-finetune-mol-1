@@ -60,8 +60,10 @@ Inputs: `sequence` (protein chains separated by `:`), `dna`, `rna`, `ligands`, `
   is refused rather than forwarded to fail inside `mol pred`. As in the built-in tool, `U` in DNA and `T` in RNA are refused with their own message.
 * `ligands`: CCD codes (up to 3 characters) or SMILES, one per line or separated by `:`; write a 4 or 5 character CCD code
   as `CCD:XXXXX`. As in the built-in tool, a token of up to 3 characters that looks like a CCD code is read as one.
-* `modifications`: one `CHAIN:POSITION:CCD` per line, for example `A:12:SEP`. `bonds`: one
-  `CHAIN:INDEX:ATOM CHAIN:INDEX:ATOM` per line, for example `A:12:SG B:1:C1` (not to a SMILES ligand). Positions count from 1 and must
+* `modifications`: one `CHAIN:POSITION:CCD` per line, for example `A:12:SEP`; the code is 1 to 5 letters or digits (any case), checked for form
+  only, so a well-formed code that is not in the Chemical Component Dictionary the image ships is still stopped by Mol-1 itself with its own
+  message once the model has loaded. `bonds`: one
+  `CHAIN:INDEX:ATOM CHAIN:INDEX:ATOM` per line, for example `A:12:SG B:1:C1` (not to a SMILES ligand; chain, index and atom name must all be given). Positions count from 1 and must
   name a residue of that chain (a ligand has one position, 1): `A:0:SEP` or a position past the end is refused at the start. The built-in tool
   passed them on, and upstream then applied position 0 to the last residue (modifications) or stopped after loading the model (bonds).
 * `useMSA` (default on): the platform aligns each protein chain before the run (the `sequence` input is flagged

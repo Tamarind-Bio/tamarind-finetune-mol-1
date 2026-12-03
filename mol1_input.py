@@ -173,6 +173,10 @@ def parse_modifications(text: Any) -> list[dict[str, Any]]:
         parts = [p.strip() for p in item.split(":")]
         if len(parts) != 3 or not re.fullmatch(r"[0-9]+", parts[1]) or not parts[2]:
             raise TamarindInputError(f"A modification is written CHAIN:POSITION:CCD (for example A:12:SEP), got {item!r}.")
+        if not is_valid_ccd_code(parts[2]):
+            raise TamarindInputError(
+                f"CCD code {parts[2]!r} in the modification {item!r} is not a valid Chemical Component Dictionary identifier. "
+                "CCD codes are 1-5 uppercase alphanumeric characters (e.g. SEP, TPO, 5CM).")
         out.append({"chain": parts[0], "position": int(parts[1]), "ccd": parts[2].upper()})
     return out
 
@@ -197,7 +201,9 @@ def parse_bonds(text: Any) -> list[dict[str, Any]]:
         if not item:
             continue
         halves = item.split()
-        if len(halves) != 2 or any(len(h.split(":")) != 3 for h in halves):
+        # all three fields of each end are needed: `A:1: B:1:C1` has three colon-separated fields on its first end and an empty atom name,
+        # which upstream cannot resolve (json_to_feature.py:270-271) once the model has loaded
+        if len(halves) != 2 or any(len(h.split(":")) != 3 or not all(h.split(":")) for h in halves):
             raise TamarindInputError(
                 f"A covalent bond is written CHAIN:INDEX:ATOM CHAIN:INDEX:ATOM (for example A:12:SG B:1:C1), got {item!r}.")
         out.append([h.split(":") for h in halves])
