@@ -7,4 +7,4 @@ The files Tamarind wrote in this repository are under the same licence as the pr
 | Component | Licence | Source | Notes |
 |---|---|---|---|
 | Mol-1 (molence/Mol-1) | Apache-2.0 | https://github.com/molence/Mol-1 | licence text in `third_party/Mol-1-LICENSE-Apache-2.0.txt` |
-| Mol-1 weights | NOT STATED separately (the repository README's licence covers the repository) | upstream | weights; not stored in this repository. OPEN |
+| Mol-1 weights | Apache-2.0, assumed. Assumed the same as the tool's code (Kyle's rule, 2026-12-03: where no weights licence is stated, use the code's). Checked 2026-12-03: the repository README says Apache License 2.0 and its THIRD_PARTY_NOTICES.md has no separate weights terms (it notes data derived from upstream publishers, such as the CCD, stay under their terms) | https://github.com/molence/Mol-1 | weights; not stored in this repository. |
