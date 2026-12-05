@@ -209,6 +209,7 @@ def run(hp: dict) -> None:
     # 3. Train. The final step always writes N.pt and N_ema_0.999.pt; no step before it saves.
     print(f"Mol-1 finetune: {n_struct} structure file(s), {n_msa} sequence(s) with an MSA, {hp['maxSteps']} steps, "
           f"crop {hp['cropSize']}, {hp['diffusionSamples']} diffusion samples, lr {hp['learningRate']}.", flush=True)
+    tm.base_model("mol-1-base")  # the only weights in the image (train_command: --model_name, --load_checkpoint_path)
     kernels = ["--triangle_attention", "cuequivariance", "--triangle_multiplicative", "cuequivariance"]
     log = work / "train.log"
     rc = run_train(train_command(work, hp, msa_args, kernels), log)

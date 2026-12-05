@@ -34,7 +34,7 @@ RUN mkdir -p /opt/mol-1-src \
 
 # The Tamarind SDK from the pinned commit of the public repo (PyPI 0.7.1 lacks tm.log_dataset), and the build checker.
 RUN pip install crcmod==1.7 \
-    https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz
+    https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz
 COPY build_tools/verify_download.py /opt/build/verify_download.py
 
 # Weights and reference data under MOL_ROOT_DIR (outside /app, which the uploaded source replaces). Size and CRC-64 are
