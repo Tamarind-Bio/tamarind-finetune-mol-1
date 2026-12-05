@@ -42,19 +42,24 @@ COPY build_tools/verify_download.py /opt/build/verify_download.py
 ARG MOL1_RELEASE=https://mol-1-release.oss-cn-shanghai.aliyuncs.com
 RUN mkdir -p /opt/mol_data/checkpoint \
     && curl -fL --retry 5 --retry-delay 10 "${MOL1_RELEASE}/checkpoint/mol-1-base.pt" -o /opt/mol_data/checkpoint/mol-1-base.pt \
-    && python /opt/build/verify_download.py /opt/mol_data/checkpoint/mol-1-base.pt 2393615173 13509967511109555021
+    && python /opt/build/verify_download.py /opt/mol_data/checkpoint/mol-1-base.pt 2393615173 13509967511109555021 \
+    && chmod -R a+rX /opt/mol_data
 RUN curl -fL --retry 5 --retry-delay 10 "${MOL1_RELEASE}/common.tar.gz" -o /tmp/common.tar.gz \
     && python /opt/build/verify_download.py /tmp/common.tar.gz 228632768 11747065286447538204 \
-    && tar -xzf /tmp/common.tar.gz -C /opt/mol_data && rm -f /tmp/common.tar.gz
+    && tar -xzf /tmp/common.tar.gz -C /opt/mol_data && rm -f /tmp/common.tar.gz \
+    && chmod -R a+rX /opt/mol_data
 
 # The fused LayerNorm extension JIT-compiles with nvcc per GPU architecture on first use; the PyTorch LayerNorm needs
 # no compile and works on every tier.
 ENV MOL_ROOT_DIR=/opt/mol_data \
     LAYERNORM_TYPE=torch
 
+COPY build_tools/verify_readable.py /opt/build/verify_readable.py
 RUN mol doctor && test -s /opt/mol_data/checkpoint/mol-1-base.pt \
     && test -s /opt/mol_data/common/components.cif \
-    && test -s /opt/mol_data/common/clusters-by-entity-40.txt
+    && test -s /opt/mol_data/common/clusters-by-entity-40.txt \
+    && python /opt/build/verify_readable.py /opt/mol_data/checkpoint/mol-1-base.pt \
+        /opt/mol_data/common/components.cif /opt/mol_data/common/clusters-by-entity-40.txt
 
 WORKDIR /app
 COPY . /app
