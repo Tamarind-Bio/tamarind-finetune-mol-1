@@ -200,6 +200,59 @@ def test_a_prepared_set_of_nothing_is_an_input_error(tmp_path, env):
     assert done.returncode == 2 and "none of the structures passed" in done.stderr
 
 
+def test_an_empty_index_echoes_the_whole_prepare_log(tmp_path, env):
+    # Prep exits 0 having indexed nothing and keeps the reason in its log. The 3-line tail printed on the happy
+    # path loses it, so the whole log has to reach the job's output -- otherwise the only message the user sees
+    # is "none of the structures passed Mol-1's training filters", which is not why it failed.
+    noisy = tmp_path / "prep_noisy.py"
+    noisy.write_text(
+        "import sys\n"
+        "print('\\n'.join(f'line {i}' for i in range(10)))\n"
+        "print('PermissionError: [Errno 13] Permission denied: components.cif')\n"
+        "print('\\n'.join(f'tail {i}' for i in range(3)))\n"
+        "open(sys.argv[sys.argv.index('-o') + 1], 'w').write('pdb_id\\n')\n")
+    done = train(tmp_path, {**env, "MOL1_PREPARE_SCRIPT": str(noisy)})
+    assert done.returncode == 2
+    assert "Permission denied: components.cif" in done.stderr  # 11 lines from the end: the old tail missed it
+    assert "line 0" in done.stderr and "nothing was indexed" in done.stderr
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root reads a mode-000 file, so there is nothing to detect")
+def test_unreadable_reference_data_is_reported_as_an_image_defect(tmp_path, monkeypatch):
+    # The job runs as uid 1000 and the image's data belongs to root. Upstream's prep swallows the
+    # PermissionError, so this has to be caught before the run blames the uploaded structures.
+    sys.path.insert(0, str(ROOT))
+    import train as train_module
+
+    unreadable = tmp_path / "components.cif"
+    unreadable.write_text("data_\n")
+    unreadable.chmod(0o000)
+    monkeypatch.setattr(train_module, "REFERENCE_DATA", {str(unreadable): "the chemical component dictionary"})
+    with pytest.raises(RuntimeError) as caught:
+        train_module.require_reference_data()
+    assert "not readable" in str(caught.value) and "defect in the image" in str(caught.value)
+
+    unreadable.chmod(0o644)
+    train_module.require_reference_data()  # readable again: no complaint
+
+    # An unsearchable PARENT refuses with EACCES too, so it is the same finding.
+    shut = tmp_path / "shut"
+    shut.mkdir()
+    (shut / "components.cif").write_text("data_\n")
+    shut.chmod(0o000)
+    monkeypatch.setattr(train_module, "REFERENCE_DATA", {str(shut / "components.cif"): "the dictionary"})
+    try:
+        with pytest.raises(RuntimeError):
+            train_module.require_reference_data()
+    finally:
+        shut.chmod(0o755)
+
+    # A path that is ABSENT is not this check's business: outside the image there is no /opt/mol_data, and
+    # the CPU smoke tests run train.py directly. The build-time check is what proves the image has them.
+    monkeypatch.setattr(train_module, "REFERENCE_DATA", {str(tmp_path / "nothing-here.cif"): "absent"})
+    train_module.require_reference_data()
+
+
 # ---- the input translation (mol1_input.py), table-driven ------------------------------------------------------
 
 sys.path.insert(0, str(ROOT))

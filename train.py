@@ -102,6 +102,40 @@ def _stage(*args: str) -> None:
     mol1_stage.main([*args])
 
 
+# The baked reference data, and what reads each one. Checked for READABILITY before the run touches it: the
+# image's data belongs to root, the job runs as uid 1000, and upstream's data prep swallows a PermissionError
+# on components.cif and writes an empty index -- which the run then blames on the user's structures.
+REFERENCE_DATA = {
+    f"{MOL_ROOT_DIR}/common/components.cif": "the chemical component dictionary (upstream's data prep)",
+    f"{MOL_ROOT_DIR}/common/clusters-by-entity-40.txt": "the entity clusters (data prep, -c)",
+    f"{MOL_ROOT_DIR}/checkpoint/mol-1-base.pt": "the mol-1-base weights (trainer, --load_checkpoint_path)",
+}
+
+
+def require_reference_data() -> None:
+    """Fail with the real cause if the image's own data is present but REFUSED to the uid this run has.
+
+    Only a refusal is an error here. A path that is absent entirely means this is not the image (the CPU
+    smoke tests run train.py directly), and the build-time check already proves the image has all three.
+    An unsearchable parent directory refuses with EACCES too, so it is caught as well.
+    """
+    unreadable = []
+    for path, what in REFERENCE_DATA.items():
+        try:
+            with open(path, "rb") as handle:
+                handle.read(1)
+        except PermissionError:
+            unreadable.append(f"{path} -- {what}")
+        except OSError:
+            pass  # absent, or not a regular file: not this check's business
+    if unreadable:
+        raise RuntimeError(
+            f"Mol-1 finetune: this image's baked reference data is not readable as uid {os.getuid()}:\n  "
+            + "\n  ".join(unreadable)
+            + "\nThis is a defect in the image, not in the uploaded structures."
+        )
+
+
 def train_command(work: Path, hp: dict, msa_args: list[str], kernels: list[str]) -> list[str]:
     steps, warmup = int(hp["maxSteps"]), int(hp["warmupSteps"])
     if warmup > steps:
@@ -172,6 +206,7 @@ def run(hp: dict) -> None:
     if not training_zip or not Path(training_zip).is_file() or Path(training_zip).stat().st_size == 0:
         raise SystemExit("TamarindInputError: no training data was uploaded. Upload a zip of mmCIF (.cif or .cif.gz) files.")
     keep = bool(hp["keepAsGiven"])
+    require_reference_data()
 
     # 1. Structures: unzip flat, then upstream's data prep (assembly 1, AlphaFold 3 training filters unless -d).
     _stage("stage", "--structures-zip", training_zip, "--out", str(work / "structures"))
@@ -191,7 +226,14 @@ def run(hp: dict) -> None:
         _stage("diagnose-prep", "--structures-dir", str(work / "structures"), *(["--keep-as-given"] if keep else []))
         raise RuntimeError(f"Mol-1 finetune: preparing the structures failed (rc={rc}).")
     print("".join(prep_log.read_text(errors="replace").splitlines(keepends=True)[-3:]), end="", flush=True)
-    _stage("check-prepared", "--indices-csv", str(work / "data" / "indices.csv"))
+    # Prep can exit 0 having indexed nothing, with the reason only in its log (it swallows per-structure
+    # exceptions). The tail above is 3 lines, so echo the WHOLE log before check-prepared reports that the
+    # structures failed the filters -- otherwise the real cause never reaches the job's output.
+    indices = work / "data" / "indices.csv"
+    if not indices.exists() or len(indices.read_text(errors="replace").splitlines()) <= 1:
+        print(f"--- {prep_log.name} (nothing was indexed) ---\n"
+              + prep_log.read_text(errors="replace").rstrip() + "\n--- end ---", file=sys.stderr, flush=True)
+    _stage("check-prepared", "--indices-csv", str(indices))
 
     # 2. Optional MSAs: only the sequences the user supplied an alignment for; the rest train single-sequence.
     msa_args = ["--data.msa.enable_prot_msa", "false"]
