@@ -14,7 +14,8 @@
         "zip"
       ],
       "required": true,
-      "descr": "Zip of mmCIF structure files (.cif or .cif.gz), for example from the PDB or your own experiments. Protein, DNA, RNA and ligand chains are used. By default Mol-1's training filters apply: assembly 1, waters and clashing chains removed, large assemblies cut to the chains around one interface. Every file needs a unique _entry.id."
+      "descr": "Zip of mmCIF structure files (.cif or .cif.gz), for example from the PDB or your own experiments. Protein, DNA, RNA and ligand chains are used. By default Mol-1's training filters apply: assembly 1, waters and clashing chains removed, large assemblies cut to the chains around one interface. Every file needs a unique _entry.id.",
+      "example": "mol-1-finetune-example.zip"
     },
     {
       "name": "msaFile",
